@@ -34,6 +34,7 @@ npm run lint
 - **Styling**: Tailwind CSS 4.1.9 with CSS variables for theming
 - **UI Components**: shadcn/ui (New York style) + Radix UI primitives
 - **AI Integration**: OpenAI SDK connecting to OpenRouter (Gemini 2.5 Flash Image)
+- **Authentication**: Supabase Auth with GitHub OAuth (Server-side)
 - **Analytics**: Vercel Analytics
 
 ### Directory Structure
@@ -41,6 +42,11 @@ npm run lint
 ```
 app/
   ├── api/generate/route.ts    # API route for image generation
+  ├── auth/
+  │   ├── callback/route.ts    # OAuth callback handler
+  │   ├── login/route.ts       # GitHub login endpoint
+  │   ├── logout/route.ts      # Logout endpoint
+  │   └── auth-code-error/     # Auth error page
   ├── layout.tsx               # Root layout with fonts and analytics
   ├── page.tsx                 # Main landing page
   └── globals.css              # Global styles and Tailwind directives
@@ -48,19 +54,27 @@ app/
 components/
   ├── ui/                      # shadcn/ui components (50+ components)
   ├── image-upload.tsx         # Main image upload and editing interface
+  ├── auth-button.tsx          # GitHub login/user menu component
+  ├── navigation.tsx           # Site navigation (Server Component)
+  ├── navigation-client.tsx    # Client-side navigation with auth
   ├── hero-section.tsx         # Landing page hero
-  ├── navigation.tsx           # Site navigation
   ├── cases-showcase.tsx       # Example use cases
   ├── testimonials.tsx         # User testimonials
   ├── faq.tsx                  # FAQ section
   └── footer.tsx               # Site footer
 
 lib/
+  ├── supabase/
+  │   ├── client.ts            # Browser client for Client Components
+  │   ├── server.ts            # Server client for Server Components
+  │   └── middleware.ts        # Session refresh handler
   └── utils.ts                 # Utility functions (cn helper for className merging)
 
 hooks/
   ├── use-mobile.ts            # Mobile detection hook
   └── use-toast.ts             # Toast notification hook
+
+middleware.ts                  # Next.js middleware for auth session management
 ```
 
 ### Key Architecture Patterns
@@ -86,7 +100,15 @@ hooks/
 - Path aliases configured: `@/*` maps to root directory
 - shadcn/ui components use `cn()` utility for conditional className merging
 
-**4. Styling System**
+**4. Authentication Flow (Supabase + GitHub OAuth)**
+- Server-side authentication using @supabase/ssr
+- Navigation component fetches user on server (lib/supabase/server.ts)
+- Middleware refreshes sessions on every request (middleware.ts)
+- OAuth flow: Login → GitHub → Callback → Session established
+- User data passed from Server Component to Client Component
+- Login/logout handled via API routes for security
+
+**5. Styling System**
 - Tailwind CSS with CSS variables for theming
 - Color scheme defined in globals.css using HSL values
 - Components use semantic tokens (primary, secondary, foreground, background, etc.)
@@ -107,8 +129,15 @@ hooks/
 ### Environment Variables
 Required in `.env.local`:
 ```
+# AI Image Generation
 OPENROUTER_API_KEY=sk-or-v1-...
+
+# Authentication (Supabase)
+NEXT_PUBLIC_SUPABASE_URL=https://xxxxx.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
 ```
+
+See `.env.example` for template.
 
 ## Working with the API Route
 
@@ -174,9 +203,54 @@ Components are automatically added to `components/ui/` with proper aliases.
 - Use `cn()` helper for conditional classes
 - Follow mobile-first responsive design patterns
 
+## Authentication Setup
+
+### Supabase Configuration
+
+1. **Create Supabase Project**: Sign up at https://supabase.com and create a new project
+
+2. **Enable GitHub Provider**:
+   - Go to Authentication → Providers in Supabase dashboard
+   - Enable GitHub provider
+   - Note your callback URL: `https://<project-ref>.supabase.co/auth/v1/callback`
+
+3. **Create GitHub OAuth App**:
+   - Go to https://github.com/settings/applications/new
+   - Application name: Your app name
+   - Homepage URL: Your app URL
+   - Authorization callback URL: The Supabase callback URL from step 2
+   - Get Client ID and Client Secret
+
+4. **Configure Supabase**:
+   - Enter GitHub Client ID and Client Secret in Supabase dashboard
+   - Copy project URL and anon key to `.env.local`
+
+5. **Update Redirect URL** (for local development):
+   - In production, the callback redirects to your deployed URL
+   - In development, it uses `http://localhost:3000`
+
+### Authentication Architecture
+
+- **Server Components**: Use `createClient()` from `lib/supabase/server.ts`
+- **Client Components**: Use `createClient()` from `lib/supabase/client.ts`
+- **Middleware**: Automatically refreshes sessions (runs on every request)
+- **API Routes**: Use server client for auth operations
+
+### Key Files
+
+- `middleware.ts`: Session refresh middleware (runs on all routes)
+- `app/auth/login/route.ts`: Initiates GitHub OAuth flow
+- `app/auth/callback/route.ts`: Handles OAuth callback and session exchange
+- `app/auth/logout/route.ts`: Signs user out
+- `components/auth-button.tsx`: Login button and user menu
+- `components/navigation.tsx`: Server component that fetches user
+- `components/navigation-client.tsx`: Client component with UI
+
 ## Known Considerations
 
 - Build errors are suppressed via `ignoreBuildErrors: true` - use caution when refactoring TypeScript
 - API responses may vary - always handle both image and text content
 - Image upload size should be reasonable for browser base64 encoding
-- The app expects `process.env.OPENROUTER_API_KEY` to be set at runtime
+- The app expects environment variables to be set (see .env.example)
+- Supabase middleware runs on every request - ensure patterns in middleware.ts are correct
+- Never expose Supabase service role key in client-side code (only use anon key)
